@@ -52,6 +52,20 @@ class ScriptedSender extends OutboundSession {
     ..type = wf.V1Frame_FrameType.INTRODUCTION
     ..introduction = intro);
 
+  /// First chunk of a BYTES payload, without the "last chunk" flag.
+  void sendUnfinishedBytes(Int64 id, List<int> body) => sendOffline(_offline(ow.V1Frame()
+    ..type = ow.V1Frame_FrameType.PAYLOAD_TRANSFER
+    ..payloadTransfer = (ow.PayloadTransferFrame()
+      ..packetType = ow.PayloadTransferFrame_PacketType.DATA
+      ..payloadHeader = (ow.PayloadTransferFrame_PayloadHeader()
+        ..id = id
+        ..type = ow.PayloadTransferFrame_PayloadHeader_PayloadType.BYTES
+        ..totalSize = Int64(maxBytesPayload))
+      ..payloadChunk = (ow.PayloadTransferFrame_PayloadChunk()
+        ..offset = Int64.ZERO
+        ..flags = 0
+        ..body = body))));
+
   void sendFileChunk(Int64 id, int size, int offset, List<int> body, {bool last = false}) =>
       sendOffline(_offline(ow.V1Frame()
         ..type = ow.V1Frame_FrameType.PAYLOAD_TRANSFER
@@ -72,6 +86,17 @@ wf.TextMetadata _text(int id) => wf.TextMetadata()
   ..type = wf.TextMetadata_Type.TEXT
   ..payloadId = Int64(id)
   ..size = Int64(5);
+
+/// The receiver failed with a ProtocolException whose message contains [text].
+Matcher failedWith(String text) => isA<SessionResult>()
+    .having((r) => r.outcome, 'outcome', TransferOutcome.failed)
+    .having((r) => r.error, 'error',
+        isA<ProtocolException>().having((e) => e.message, 'message', contains(text)));
+
+wf.FileMetadata _file(int id, int size) => wf.FileMetadata()
+  ..name = 'f$id.bin'
+  ..size = Int64(size)
+  ..payloadId = Int64(id);
 
 /// Runs a receiver against a [ScriptedSender] and returns the receiver's result.
 Future<SessionResult> runAgainst(
@@ -120,8 +145,7 @@ void main() {
       if (!asked.isCompleted) asked.complete();
       return Completer<bool>().future; // the user never answers
     });
-    expect(result.outcome, TransferOutcome.failed);
-    expect(result.error, isA<ProtocolException>());
+    expect(result, failedWith('text payload that was not accepted'));
     expect(asked.isCompleted, isTrue, reason: 'the prompt was showing');
     expect(result.texts, isEmpty);
   });
@@ -135,9 +159,43 @@ void main() {
       asked = true;
       return true;
     });
-    expect(result.outcome, TransferOutcome.failed);
-    expect(result.error, isA<ProtocolException>());
+    expect(result, failedWith('too many text items'));
     expect(asked, isFalse);
+  });
+
+  test('an introduction reusing a payload id is refused before asking', () async {
+    var asked = false;
+    final result = await runAgainst(dest, (s) async {
+      s.introduce(wf.IntroductionFrame()
+        ..fileMetadata.add(_file(5, 10))
+        ..textMetadata.add(_text(5)));
+    }, decide: (_) async {
+      asked = true;
+      return true;
+    });
+    expect(result, failedWith('duplicate payload id'));
+    expect(asked, isFalse);
+  });
+
+  test('an introduction with a negative size is refused before asking', () async {
+    var asked = false;
+    final result = await runAgainst(dest, (s) async {
+      s.introduce(wf.IntroductionFrame()..fileMetadata.add(_file(9, -5)));
+    }, decide: (_) async {
+      asked = true;
+      return true;
+    });
+    expect(result, failedWith('negative attachment size'));
+    expect(asked, isFalse);
+  });
+
+  test('more than $maxConcurrentBytesPayloads unfinished byte payloads end the session', () async {
+    final result = await runAgainst(dest, (s) async {
+      for (var i = 0; i <= maxConcurrentBytesPayloads; i++) {
+        s.sendUnfinishedBytes(Int64(1000 + i), randomBytes(1024));
+      }
+    }, decide: (_) async => true);
+    expect(result, failedWith('too many bytes payloads in flight'));
   });
 
   test('a last-chunk flag before all announced bytes fails and removes the partial file', () async {
@@ -152,8 +210,7 @@ void main() {
       s.sendFileChunk(id, 1000, 0, randomBytes(500));
       s.sendFileChunk(id, 1000, 500, const [], last: true); // 500 bytes short
     }, decide: (_) async => true);
-    expect(result.outcome, TransferOutcome.failed);
-    expect(result.error, isA<ProtocolException>());
+    expect(result, failedWith('file is smaller than announced'));
     expect(dest.listSync(), isEmpty, reason: 'no short.bin and no .quickdroppart left');
   });
 }

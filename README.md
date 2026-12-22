@@ -83,7 +83,7 @@ flowchart TD
   G --> H{"Receiver accepts?"}
   H -- "Decline / timeout" --> R["Response: REJECT → disconnect"]
   H -- "Accept" --> I["Response: ACCEPT"]
-  I --> J["File payloads in 512 KB chunks<br/>(sequence-numbered, HMAC checked)"]
+  I --> J["File payloads in chunks<br/>(Quick Drop sends 512 KB; sequence-numbered, HMAC checked)"]
   J --> K["Last chunk: size checked → rename<br/>.name.quickdroppart → name"]
   K --> L["Disconnection"]
 ```

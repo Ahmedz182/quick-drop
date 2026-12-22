@@ -569,6 +569,10 @@ class InboundSession extends _SessionBase {
     ]) {
       if (!ids.add(id)) throw ProtocolException('duplicate payload id');
     }
+    if (intro.fileMetadata.any((f) => f.size.isNegative) ||
+        intro.textMetadata.any((t) => t.size.isNegative)) {
+      throw ProtocolException('negative attachment size');
+    }
     _introFiles = List.of(intro.fileMetadata);
     for (final t in intro.textMetadata) {
       _texts[t.payloadId.toInt()] = t;
