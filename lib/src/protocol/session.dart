@@ -33,6 +33,10 @@ const int maxBytesPayload = 5 * 1024 * 1024;
 /// unlimited × [maxBytesPayload] bytes.
 const int maxConcurrentBytesPayloads = 8;
 
+/// Most text items (links, notes…) one transfer may announce. Each can be up
+/// to [maxBytesPayload] bytes once accepted.
+const int maxTextItems = 100;
+
 /// Largest file name we write, in UTF-8 bytes. macOS limits a name to 255
 /// bytes (NAME_MAX); this leaves room for the hidden
 /// ".<name>.quickdroppart" temp name and a " 2"-style suffix.
@@ -553,6 +557,9 @@ class InboundSession extends _SessionBase {
   }
 
   IncomingRequest _prepare(wf.IntroductionFrame intro, String pin) {
+    if (intro.textMetadata.length > maxTextItems) {
+      throw ProtocolException('too many text items');
+    }
     // Every attachment must have its own payload id, otherwise one entry
     // silently replaces another and the user is shown files that never arrive.
     final ids = <int>{};
@@ -614,8 +621,13 @@ class InboundSession extends _SessionBase {
 
   @override
   bool onBytesPayload(int id, Uint8List data) {
-    final meta = _texts.remove(id);
-    if (meta == null) return false;
+    if (!_texts.containsKey(id)) return false;
+    // Like files, text is only accepted after the user says yes; otherwise a
+    // sender could make us store data while the prompt is still showing.
+    if (_allDone == null) {
+      throw ProtocolException('text payload that was not accepted');
+    }
+    final meta = _texts.remove(id)!;
     final text = _decodeUtf8(data) ?? String.fromCharCodes(data);
     _receivedTexts.add(ReceivedText(_textKind(meta.type), text));
     _doneBytes += data.length;

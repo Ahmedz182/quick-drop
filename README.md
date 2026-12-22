@@ -173,7 +173,7 @@ stateDiagram-v2
 - **PIN check.** The 4-digit PIN is derived from the encrypted session exactly as Android does, so the PIN on the Mac and on the phone should always match. If they don't, decline.
 - **Safe file names.** Names from the phone are stripped of folders, control characters and leading dots, shortened to fit macOS's 255-byte limit, and never overwrite an existing file (`photo 2.jpg`).
 - **Nothing half-finished.** Files are written as hidden `.name.quickdroppart` files and renamed only after exactly the announced number of bytes has arrived. Canceled or failed transfers delete them.
-- **Bounded memory.** Frames are capped at 5 MB and the number of in-memory byte payloads is limited, so a device on the network can't make Quick Drop use unbounded memory before you approve anything.
+- **Nothing stored before you approve.** File and text payloads that arrive before you accept end the connection. Frames are capped at 5 MB, at most 8 byte payloads are reassembled at once, and a transfer may announce at most 100 text items, so a device on the network can't make Quick Drop use unbounded memory.
 
 ## Build
 
