@@ -9,7 +9,8 @@ Quick Drop is a native macOS app for Apple silicon Macs, with an AirDrop-style w
 - **Receive:** Quick Drop shows up in Quick Share on nearby Android phones. A floating panel at the top right asks you to accept, even when the window is closed; accepted files go straight to Downloads (or a folder you choose in Settings).
 - **Send:** drop files on a nearby phone, or choose Send Files and pick a phone. Phones that aren't listed can scan a QR code.
 - **Share menu:** choose **Quick Drop** in the Share menu (Finder, Photos, Preview, Safari and other apps), next to AirDrop. Finder also has **Services → Send with Quick Drop**.
-- **Drag to the menu bar:** drop files from Finder or any app onto the Quick Drop menu bar icon to send them.
+- **Drag to the menu bar:** drag files toward the Quick Drop menu bar icon and a tray drops down saying "Drop files here to send". Drop them, then click a phone in the tray (or Show QR code); the tray shows the progress. Esc or a click outside clears it.
+- **You always pick the phone:** dropping files anywhere (window, tray, Share menu) never sends on its own.
 - **Menu bar:** Accept / Decline for waiting requests (the icon shows a red dot), a progress ring around the icon during transfers, discovery on/off, Send Files and recent transfers.
 
 Your Mac and the phone must be on the same Wi-Fi network.

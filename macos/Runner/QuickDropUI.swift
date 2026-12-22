@@ -107,6 +107,8 @@ final class AppModel: ObservableObject {
   /// The incoming request currently shown as an alert.
   @Published var decision: TransferItem?
   @Published var notice: String?
+  /// The menu bar tray is showing the staged files, so the window's Send sheet stays closed.
+  @Published var sendInTray = false
 
   private let channel: FlutterMethodChannel
 
@@ -325,7 +327,7 @@ struct MainView: View {
     .onDrop(of: [.fileURL], isTargeted: nil) { providers in
       loadFileURLs(providers) { model.prepareSend($0) }
     }
-    .sheet(isPresented: Binding(get: { model.send != nil }, set: { if !$0 { model.cancelSend() } })) {
+    .sheet(isPresented: Binding(get: { model.send != nil && !model.sendInTray }, set: { if !$0 { model.cancelSend() } })) {
       SendSheet(model: model)
     }
     .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
@@ -440,7 +442,7 @@ struct DeviceDropTarget: View {
     .buttonStyle(.plain)
     .help("Click to choose files to send to \(device.name), or drop files here")
     .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-      loadFileURLs(providers) { model.send($0, to: device) }
+      loadFileURLs(providers) { model.prepareSend($0) }
     }
   }
 }
@@ -994,6 +996,16 @@ enum DebugSnapshots {
     DistributedNotificationCenter.default().addObserver(forName: Notification.Name("QuickDropSnapshot"),
                                                         object: nil, queue: .main) { note in
       let tag = (note.object as? String) ?? "snap"
+      if tag.hasPrefix("tray:") {
+        // Same as dragging files onto the menu bar icon and dropping them.
+        DropTray.shared.dragEntered(anchor: NativeServices.shared.statusButton)
+        DropTray.shared.stage(tag.dropFirst(5).split(separator: "|").map { URL(fileURLWithPath: String($0)) })
+        return
+      }
+      if tag == "trayPick", let d = QuickDropCore.shared.model.devices.first { DropTray.shared.sendStaged(to: d); return }
+      if tag == "trayQR" { DropTray.shared.showQR = true; return }
+      if tag == "trayEsc" { DropTray.shared.close(); return }
+      if tag == "trayOpen" { DropTray.shared.dragEntered(anchor: NativeServices.shared.statusButton); return }
       if tag.hasPrefix("drop:") {
         // Same handler as a drop on the menu bar icon.
         NativeServices.shared.sendDroppedFiles(tag.dropFirst(5).split(separator: "|").map { URL(fileURLWithPath: String($0)) })

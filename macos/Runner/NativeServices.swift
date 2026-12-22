@@ -230,12 +230,14 @@ final class NativeServices: NSObject {
       statusDrop.button = item.button
       window.registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
       window.delegate = statusDrop
+      DropTray.shared.watchForFileDrags()
     }
   }
 
   private let statusDrop = StatusItemDropTarget()
+  var statusButton: NSStatusBarButton? { statusItem?.button }
 
-  /// Files dropped on the menu bar icon (or a debug check): open the Send sheet.
+  /// Files handed over without picking a phone: open the Send sheet.
   func sendDroppedFiles(_ urls: [URL]) {
     let paths = urls.filter(\.isFileURL).map(\.path)
     if !paths.isEmpty { openFiles(paths) }
@@ -509,6 +511,7 @@ final class StatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestinat
   func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     guard accepts(sender) else { return [] }
     button?.highlight(true)
+    DropTray.shared.dragEntered(anchor: button)
     return .copy
   }
 
@@ -529,7 +532,8 @@ final class StatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestinat
     let pb = sender.draggingPasteboard
     let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     if !urls.isEmpty {
-      NativeServices.shared.sendDroppedFiles(urls)
+      DropTray.shared.noteDrop()
+      DropTray.shared.stage(urls)
       return true
     }
     // File promises (for example photos dragged from Photos).
@@ -547,7 +551,8 @@ final class StatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestinat
         group.leave()
       }
     }
-    group.notify(queue: .main) { NativeServices.shared.sendDroppedFiles(received) }
+    DropTray.shared.noteDrop()
+    group.notify(queue: .main) { DropTray.shared.stage(received) }
     return true
   }
 }

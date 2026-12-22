@@ -32,6 +32,7 @@
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		F3EE0000000000000000E102 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3EE0000000000000000E101 /* ShareViewController.swift */; };
 		F3EE0000000000000000E106 /* QuickDropShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = F3EE0000000000000000E105 /* QuickDropShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F3EE00000000000000000006 /* DropTray.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3EE00000000000000000005 /* DropTray.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -108,6 +109,7 @@
 		F3EE0000000000000000E103 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F3EE0000000000000000E104 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		F3EE0000000000000000E105 /* QuickDropShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QuickDropShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F3EE00000000000000000005 /* DropTray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTray.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -206,6 +208,7 @@
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				F3EE00000000000000000001 /* NativeServices.swift */,
 				F3EE00000000000000000003 /* QuickDropUI.swift */,
+				F3EE00000000000000000005 /* DropTray.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -437,6 +440,7 @@
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				F3EE00000000000000000002 /* NativeServices.swift in Sources */,
 				F3EE00000000000000000004 /* QuickDropUI.swift in Sources */,
+				F3EE00000000000000000006 /* DropTray.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
