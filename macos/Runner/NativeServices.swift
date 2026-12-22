@@ -31,6 +31,9 @@ final class NativeServices: NSObject {
       self?.handle(call, result: result)
     }
     channel = ch
+    // Finder: Services → "Send with Quick Drop".
+    NSApp.servicesProvider = self
+    NSUpdateDynamicServices()
     setUpStatusItem()
   }
 
@@ -136,6 +139,14 @@ final class NativeServices: NSObject {
     showWindow()
   }
 
+  /// The "Send with Quick Drop" service (Finder right-click → Services).
+  @objc func sendWithQuickDrop(_ pboard: NSPasteboard, userData: String?,
+                               error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+    let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    if urls.isEmpty { error.pointee = "No files to send." as NSString; return }
+    openFiles(urls.map(\.path))
+  }
+
   func showWindow() {
     NSApp.activate()
     window?.makeKeyAndOrderFront(nil)
@@ -214,6 +225,20 @@ final class NativeServices: NSObject {
     item.button?.setAccessibilityLabel("Quick Drop")
     statusItem = item
     rebuildStatusItem()
+    // Drop files on the menu bar icon to send them.
+    if let window = item.button?.window {
+      statusDrop.button = item.button
+      window.registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+      window.delegate = statusDrop
+    }
+  }
+
+  private let statusDrop = StatusItemDropTarget()
+
+  /// Files dropped on the menu bar icon (or a debug check): open the Send sheet.
+  func sendDroppedFiles(_ urls: [URL]) {
+    let paths = urls.filter(\.isFileURL).map(\.path)
+    if !paths.isEmpty { openFiles(paths) }
   }
 
   private func updateStatusItem(visible: Bool, pending: Bool, progress: Double?, transfers: [[String: Any]]) {
@@ -464,5 +489,65 @@ extension NativeServices: NetServiceDelegate, NetServiceBrowserDelegate {
 
   func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
     channel?.invokeMethod("publishFailed", arguments: ["error": errorDict.description])
+  }
+}
+
+// MARK: - Menu bar drop target
+
+/// The status item's window forwards drags to its delegate. Highlights the
+/// icon while files hover over it and hands dropped files to the Send sheet.
+final class StatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestination {
+  weak var button: NSStatusBarButton?
+  private let promiseQueue = OperationQueue()
+
+  private func accepts(_ info: NSDraggingInfo) -> Bool {
+    let pb = info.draggingPasteboard
+    return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+      || pb.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+  }
+
+  func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard accepts(sender) else { return [] }
+    button?.highlight(true)
+    return .copy
+  }
+
+  func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    accepts(sender) ? .copy : []
+  }
+
+  func draggingExited(_ sender: NSDraggingInfo?) {
+    button?.highlight(false)
+  }
+
+  func draggingEnded(_ sender: NSDraggingInfo) {
+    button?.highlight(false)
+  }
+
+  func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    button?.highlight(false)
+    let pb = sender.draggingPasteboard
+    let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    if !urls.isEmpty {
+      NativeServices.shared.sendDroppedFiles(urls)
+      return true
+    }
+    // File promises (for example photos dragged from Photos).
+    let receivers = pb.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver] ?? []
+    guard !receivers.isEmpty else { return false }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Dropped-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let group = DispatchGroup()
+    var received: [URL] = []
+    let lock = NSLock()
+    for r in receivers {
+      group.enter()
+      r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: promiseQueue) { url, error in
+        if error == nil { lock.lock(); received.append(url); lock.unlock() }
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) { NativeServices.shared.sendDroppedFiles(received) }
+    return true
   }
 }

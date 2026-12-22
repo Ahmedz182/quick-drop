@@ -994,6 +994,16 @@ enum DebugSnapshots {
     DistributedNotificationCenter.default().addObserver(forName: Notification.Name("QuickDropSnapshot"),
                                                         object: nil, queue: .main) { note in
       let tag = (note.object as? String) ?? "snap"
+      if tag.hasPrefix("drop:") {
+        // Same handler as a drop on the menu bar icon.
+        NativeServices.shared.sendDroppedFiles(tag.dropFirst(5).split(separator: "|").map { URL(fileURLWithPath: String($0)) })
+        return
+      }
+      if tag == "sendFirst" {
+        let model = QuickDropCore.shared.model
+        if let d = model.devices.first, model.send != nil { model.sendPending(to: d.id) }
+        return
+      }
       if tag == "close" { NativeServices.shared.window?.performClose(nil); return }
       if tag == "panelAccept" { RequestPanelController.shared.press(accept: true); return }
       if tag == "panelDecline" { RequestPanelController.shared.press(accept: false); return }

@@ -8,6 +8,8 @@ Quick Drop is a native macOS app for Apple silicon Macs, with an AirDrop-style w
 
 - **Receive:** Quick Drop shows up in Quick Share on nearby Android phones. A floating panel at the top right asks you to accept, even when the window is closed; accepted files go straight to Downloads (or a folder you choose in Settings).
 - **Send:** drop files on a nearby phone, or choose Send Files and pick a phone. Phones that aren't listed can scan a QR code.
+- **Share menu:** choose **Quick Drop** in the Share menu (Finder, Photos, Preview, Safari and other apps), next to AirDrop. Finder also has **Services → Send with Quick Drop**.
+- **Drag to the menu bar:** drop files from Finder or any app onto the Quick Drop menu bar icon to send them.
 - **Menu bar:** Accept / Decline for waiting requests (the icon shows a red dot), a progress ring around the icon during transfers, discovery on/off, Send Files and recent transfers.
 
 Your Mac and the phone must be on the same Wi-Fi network.
@@ -22,11 +24,14 @@ Builds aren't notarized by Apple yet, so macOS blocks Quick Drop the first time 
 3. Next to "Quick Drop was blocked", click **Open Anyway**, then confirm with your password or Touch ID.
 4. Click **Open** in the last dialog. You only need to do this once.
 
+Open Quick Drop once so it appears in the Share menu. If it's missing there, turn it on in **System Settings → General → Login Items & Extensions → Sharing**.
+
 Requires an Apple silicon Mac with macOS 14 or later.
 
 ## How it works
 
 - `macos/Runner/QuickDropUI.swift`: the SwiftUI interface (main window, Send sheet, Settings).
+- `macos/ShareExtension/`: the Share menu extension; it hands shared files to the app.
 - `macos/Runner/NativeServices.swift`: Bonjour, menu bar item, folder access.
 - `lib/`: a headless Flutter/Dart engine implementing the Quick Share LAN protocol (UKEY2 handshake, encrypted frames, file payloads), built from Google's Apache-2.0 `nearby` and `ukey2` protocol definitions in `protos/`.
 
@@ -43,7 +48,7 @@ flutter build macos --release
 open "build/macos/Build/Products/Release/Quick Drop.app"
 ```
 
-`tool/fake_phone.dart` acts like an Android phone sending files, for testing receiving without a phone.
+`tool/fake_phone.dart` acts like an Android phone sending files, and `tool/fake_receiver.dart` like a phone with Quick Share open that accepts files, for testing without a phone.
 
 ## Notes
 
