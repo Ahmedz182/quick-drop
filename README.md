@@ -14,7 +14,13 @@ Your Mac and the phone must be on the same Wi-Fi network.
 
 ## Install
 
-Download the latest `.dmg` from [Releases](https://github.com/iamusamaiqbal/quick-drop/releases), open it and drag Quick Drop to Applications. Builds are ad-hoc signed and not notarized: the first time, right-click Quick Drop and choose Open, or allow it in System Settings → Privacy & Security → Open Anyway.
+Download the latest `.dmg` from [Releases](https://github.com/iamusamaiqbal/quick-drop/releases), open it and drag Quick Drop to Applications.
+
+Builds aren't notarized by Apple yet, so macOS blocks Quick Drop the first time you open it. To allow it:
+1. Open Quick Drop from Applications. When macOS says it can't be opened, click **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to Security.
+3. Next to "Quick Drop was blocked", click **Open Anyway**, then confirm with your password or Touch ID.
+4. Click **Open** in the last dialog. You only need to do this once.
 
 Requires an Apple silicon Mac with macOS 14 or later.
 
