@@ -39,7 +39,7 @@ const int maxTextItems = 100;
 
 /// Largest file name we write, in UTF-8 bytes. macOS limits a name to 255
 /// bytes (NAME_MAX); this leaves room for the hidden
-/// ".<name>.quickdroppart" temp name and a " 2"-style suffix.
+/// `.<name>.quickdroppart` temp name and a " 2"-style suffix.
 const int maxFileNameBytes = 200;
 
 enum TransferOutcome {

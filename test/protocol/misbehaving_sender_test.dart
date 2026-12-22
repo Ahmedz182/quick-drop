@@ -22,8 +22,8 @@ ow.OfflineFrame _offline(ow.V1Frame v1) => ow.OfflineFrame()
 
 /// A sender that does the normal handshake and then runs a custom script.
 class ScriptedSender extends OutboundSession {
-  ScriptedSender(FrameConnection conn)
-      : super(conn,
+  ScriptedSender(super.conn)
+      : super(
             localInfo: EndpointInfo(deviceType: DeviceType.phone, name: 'Bad Phone'),
             localEndpointId: randomEndpointId(),
             files: const []);
