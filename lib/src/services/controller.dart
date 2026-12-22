@@ -85,7 +85,6 @@ class QuickDropController extends ChangeNotifier {
     _subs.add(_native.serviceLost.listen((name) {
       if (_devices.remove(name) != null) notifyListeners();
     }));
-    _subs.add(_native.notificationAction.listen(_onNotificationAction));
     settings.addListener(_onSettingsChanged);
     await _applyVisibility();
     // Like AirDrop, keep an up-to-date list of nearby devices while running.
@@ -169,6 +168,7 @@ class QuickDropController extends ChangeNotifier {
       progress = 0;
     }
     _native.updateStatusItem(
+      pending: transfers.any((t) => t.state == TransferState.waitingForYou),
       visible: settings.visible,
       progress: progress,
       transfers: [
@@ -179,6 +179,9 @@ class QuickDropController extends ChangeNotifier {
             'incoming': t.direction == TransferDirection.incoming,
             'paths': t.savedFiles,
             'progress': t.state == TransferState.transferring ? t.progress : null,
+            'id': t.id,
+            'needsDecision': t.state == TransferState.waitingForYou,
+            'peer': t.peerName,
           },
       ],
     );
@@ -269,7 +272,6 @@ class QuickDropController extends ChangeNotifier {
     );
     t.cancelHandler = session.cancel;
     final result = await session.run();
-    _native.removeNotification(t.id);
     // A connection that never got as far as an introduction (for example the
     // phone probing us) is not worth showing.
     if (t.pin == null && result.outcome != TransferOutcome.completed) {
@@ -277,14 +279,8 @@ class QuickDropController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // The native side shows a brief "Saved" card in the request panel.
     t.finish(result);
-    if (result.outcome == TransferOutcome.completed && !await _native.isAppActive()) {
-      _native.showNotification(
-        id: '${t.id}-done',
-        title: 'Received from ${t.peerName}',
-        body: _summary(t.files.map((f) => f.name).toList(), t.textTitles),
-      );
-    }
   }
 
   Future<bool> _ask(Transfer t, IncomingRequest req) async {
@@ -294,27 +290,8 @@ class QuickDropController extends ChangeNotifier {
     }
     final decision = t.waitForDecision();
     onIncomingRequest?.call(t);
-    if (!await _native.isAppActive()) {
-      _native.bounceDock();
-      _native.showNotification(
-        id: t.id,
-        title: '${req.senderName} wants to send you ${_countLabel(req.files.length + req.textTitles.length)}',
-        body: _summary(req.files.map((f) => f.name).toList(), req.textTitles),
-        askAcceptance: true,
-      );
-    }
-    final accepted = await decision;
-    _native.removeNotification(t.id);
-    return accepted;
-  }
-
-  void _onNotificationAction((String, String) event) {
-    final (id, action) = event;
-    for (final t in transfers) {
-      if (t.id != id) continue;
-      if (action == 'accept') t.accept();
-      if (action == 'decline') t.decline();
-    }
+    // The native side shows a floating request panel and menu bar items.
+    return decision;
   }
 
   // ---------------------------------------------------------------------------
@@ -457,15 +434,6 @@ class QuickDropController extends ChangeNotifier {
   }
 }
 
-String _countLabel(int n) => n == 1 ? '1 item' : '$n items';
-
-String _summary(List<String> files, List<String> texts) {
-  final all = [...files, ...texts];
-  if (all.isEmpty) return '';
-  if (all.length == 1) return all.first;
-  if (all.length == 2) return '${all[0]} and ${all[1]}';
-  return '${all[0]} and ${all.length - 1} more';
-}
 
 String formatBytes(int bytes) {
   if (bytes < 1000) return '$bytes bytes';

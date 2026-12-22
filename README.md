@@ -6,9 +6,9 @@ Quick Drop is a native macOS app for Apple silicon Macs, with an AirDrop-style w
 
 ## Features
 
-- **Receive:** Quick Drop shows up in Quick Share on nearby Android phones. Accept a transfer and the files go straight to Downloads (or a folder you choose in Settings).
+- **Receive:** Quick Drop shows up in Quick Share on nearby Android phones. A floating panel at the top right asks you to accept, even when the window is closed; accepted files go straight to Downloads (or a folder you choose in Settings).
 - **Send:** drop files on a nearby phone, or choose Send Files and pick a phone. Phones that aren't listed can scan a QR code.
-- **Menu bar:** discovery on/off, Send Files, and recent transfers with progress.
+- **Menu bar:** Accept / Decline for waiting requests (the icon shows a red dot), a progress ring around the icon during transfers, discovery on/off, Send Files and recent transfers.
 
 Your Mac and the phone must be on the same Wi-Fi network.
 
@@ -21,7 +21,7 @@ Requires an Apple silicon Mac with macOS 14 or later.
 ## How it works
 
 - `macos/Runner/QuickDropUI.swift`: the SwiftUI interface (main window, Send sheet, Settings).
-- `macos/Runner/NativeServices.swift`: Bonjour, notifications, menu bar item, folder access.
+- `macos/Runner/NativeServices.swift`: Bonjour, menu bar item, folder access.
 - `lib/`: a headless Flutter/Dart engine implementing the Quick Share LAN protocol (UKEY2 handshake, encrypted frames, file payloads), built from Google's Apache-2.0 `nearby` and `ukey2` protocol definitions in `protos/`.
 
 See `docs/design.md` for the design.

@@ -29,13 +29,11 @@ class Native {
   final _serviceFound = StreamController<DiscoveredService>.broadcast();
   final _serviceLost = StreamController<String>.broadcast();
   final _menuAction = StreamController<String>.broadcast();
-  final _notificationAction = StreamController<(String id, String action)>.broadcast();
   final _openFiles = StreamController<List<String>>.broadcast();
 
   Stream<DiscoveredService> get serviceFound => _serviceFound.stream;
   Stream<String> get serviceLost => _serviceLost.stream;
   Stream<String> get menuAction => _menuAction.stream;
-  Stream<(String, String)> get notificationAction => _notificationAction.stream;
   Stream<List<String>> get openFiles => _openFiles.stream;
 
   Future<dynamic> _onCall(MethodCall call) async {
@@ -53,8 +51,6 @@ class Native {
         _serviceLost.add(args['name'] as String);
       case 'menuAction':
         _menuAction.add(args['action'] as String);
-      case 'notificationAction':
-        _notificationAction.add((args['id'] as String, args['action'] as String));
       case 'openFiles':
         _openFiles.add((args['paths'] as List).cast<String>());
     }
@@ -80,13 +76,13 @@ class Native {
   Future<void> stopBrowse() => _invoke('stopBrowse');
 
   Future<void> updateStatusItem(
-          {required bool visible, double? progress, List<Map<String, Object?>> transfers = const []}) =>
-      _invoke('updateStatusItem', {'visible': visible, 'progress': progress, 'transfers': transfers});
+          {required bool visible,
+          bool pending = false,
+          double? progress,
+          List<Map<String, Object?>> transfers = const []}) =>
+      _invoke('updateStatusItem',
+          {'visible': visible, 'pending': pending, 'progress': progress, 'transfers': transfers});
 
-  Future<void> showNotification(
-          {required String id, required String title, required String body, bool askAcceptance = false}) =>
-      _invoke('showNotification', {'id': id, 'title': title, 'body': body, 'askAcceptance': askAcceptance});
-  Future<void> removeNotification(String id) => _invoke('removeNotification', {'id': id});
 
   Future<bool> isAppActive() async => await _invoke<bool>('isAppActive') ?? true;
   Future<void> showWindow() => _invoke('showWindow');

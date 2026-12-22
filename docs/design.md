@@ -11,7 +11,7 @@ Google ships no Mac client; existing options are partial or un-notarized.
 - Send: drop files on the window / Dock icon, or choose them; pick a nearby phone, or show a
   QR code the phone scans with its camera, then the transfer runs with progress.
 - Follow Apple's Human Interface Guidelines: native menu bar, menu bar extra, sheets,
-  notifications with actions, light/dark mode, keyboard shortcuts.
+  a floating request panel, light/dark mode, keyboard shortcuts.
 
 ## Non-goals (v1)
 - Bluetooth, Wi-Fi Direct, or internet relay mediums (LAN only).
@@ -44,7 +44,7 @@ Google ships no Mac client; existing options are partial or un-notarized.
 - `lib/src/services/` — app state: TCP server, advertising, discovery, transfer list, settings.
 - `macos/Runner/QuickDropUI.swift` — native SwiftUI interface (AirDrop-style window, Send sheet, Settings); the Dart engine runs headless and talks to it over a method channel.
 - `macos/Runner/NativeServices.swift` — Bonjour publish/browse/resolve (NetService),
-  menu bar extra (SF Symbol), notifications with Accept/Decline, folder bookmarks,
+  menu bar extra (SF Symbol), floating request panel with Accept/Decline, folder bookmarks,
   launch at login (SMAppService), Finder reveal, Dock/Open With file intake.
 - Sources: Google `nearby` (Apache-2.0) proto files and reference C++, Google `ukey2` spec.
 

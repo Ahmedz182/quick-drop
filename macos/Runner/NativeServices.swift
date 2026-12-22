@@ -1,7 +1,6 @@
 import Cocoa
 import FlutterMacOS
 import ServiceManagement
-import UserNotifications
 
 /// Native services for Quick Drop's Dart engine, on the "quickdrop/native" channel.
 final class NativeServices: NSObject {
@@ -24,7 +23,6 @@ final class NativeServices: NSObject {
   private var accessedFolder: URL?
 
   private static let serviceType = "_FC9F5ED42C8A._tcp."
-  private static let incomingCategory = "QUICKDROP_INCOMING"
   private static let bookmarkKey = "QuickDropDestinationBookmark"
 
   func attach(messenger: FlutterBinaryMessenger) {
@@ -33,7 +31,6 @@ final class NativeServices: NSObject {
       self?.handle(call, result: result)
     }
     channel = ch
-    setUpNotifications()
     setUpStatusItem()
   }
 
@@ -71,20 +68,9 @@ final class NativeServices: NSObject {
       result(nil)
     case "updateStatusItem":
       updateStatusItem(visible: args["visible"] as? Bool ?? true,
+                       pending: args["pending"] as? Bool ?? false,
                        progress: args["progress"] as? Double,
                        transfers: args["transfers"] as? [[String: Any]] ?? [])
-      result(nil)
-    case "showNotification":
-      showNotification(id: args["id"] as? String ?? UUID().uuidString,
-                       title: args["title"] as? String ?? "",
-                       body: args["body"] as? String ?? "",
-                       askAcceptance: args["askAcceptance"] as? Bool ?? false)
-      result(nil)
-    case "removeNotification":
-      if let id = args["id"] as? String {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
-      }
       result(nil)
     case "isAppActive":
       result(NSApp.isActive && (window?.isVisible ?? false))
@@ -220,6 +206,7 @@ final class NativeServices: NSObject {
 
   private var statusVisible = true
   private var statusProgress: Double?
+  private var statusPending = false
   private var statusTransfers: [[String: Any]] = []
 
   private func setUpStatusItem() {
@@ -229,8 +216,9 @@ final class NativeServices: NSObject {
     rebuildStatusItem()
   }
 
-  private func updateStatusItem(visible: Bool, progress: Double?, transfers: [[String: Any]]) {
+  private func updateStatusItem(visible: Bool, pending: Bool, progress: Double?, transfers: [[String: Any]]) {
     statusVisible = visible
+    statusPending = pending
     statusProgress = progress
     statusTransfers = transfers
     rebuildStatusItem()
@@ -238,10 +226,33 @@ final class NativeServices: NSObject {
 
   private func rebuildStatusItem() {
     guard let item = statusItem else { return }
-    item.button?.image = statusIcon(progress: statusProgress, dimmed: !statusVisible)
+    item.button?.image = statusIcon(progress: statusProgress, dimmed: !statusVisible, badge: statusPending)
+    item.button?.setAccessibilityLabel(statusPending ? "Quick Drop, request waiting" : "Quick Drop")
 
     let menu = NSMenu()
     menu.autoenablesItems = false
+
+    // Requests waiting for an answer come first, with Accept / Decline.
+    for t in statusTransfers where t["needsDecision"] as? Bool == true {
+      let id = t["id"] as? String ?? ""
+      let peer = t["peer"] as? String ?? "A device"
+      let header = NSMenuItem(title: "\(peer) wants to send", action: nil, keyEquivalent: "")
+      header.isEnabled = false
+      if #available(macOS 14.4, *) { header.subtitle = t["title"] as? String }
+      header.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil)
+      menu.addItem(header)
+      let accept = NSMenuItem(title: "Accept", action: #selector(acceptFromMenu(_:)), keyEquivalent: "")
+      accept.target = self
+      accept.representedObject = id
+      accept.indentationLevel = 1
+      menu.addItem(accept)
+      let decline = NSMenuItem(title: "Decline", action: #selector(declineFromMenu(_:)), keyEquivalent: "")
+      decline.target = self
+      decline.representedObject = id
+      decline.indentationLevel = 1
+      menu.addItem(decline)
+      menu.addItem(.separator())
+    }
 
     menu.addItem(NSMenuItem.sectionHeader(title: "Allow me to be discovered by"))
     let everyone = NSMenuItem(title: "Everyone", action: #selector(discoverEveryone), keyEquivalent: "")
@@ -259,9 +270,11 @@ final class NativeServices: NSObject {
     menu.addItem(send)
 
     if !statusTransfers.isEmpty {
-      menu.addItem(.separator())
-      menu.addItem(NSMenuItem.sectionHeader(title: "Recent"))
-      for (index, t) in statusTransfers.enumerated() {
+      if statusTransfers.contains(where: { $0["needsDecision"] as? Bool != true }) {
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem.sectionHeader(title: "Recent"))
+      }
+      for (index, t) in statusTransfers.enumerated() where t["needsDecision"] as? Bool != true {
         let title = t["title"] as? String ?? ""
         let detail = t["detail"] as? String ?? ""
         let incoming = t["incoming"] as? Bool ?? true
@@ -287,24 +300,50 @@ final class NativeServices: NSObject {
   }
 
   /// Template icon; while a transfer runs, a progress ring surrounds it.
-  private func statusIcon(progress: Double?, dimmed: Bool) -> NSImage {
-    let size = NSSize(width: 18, height: 18)
+  private func statusIcon(progress: Double?, dimmed: Bool, badge: Bool) -> NSImage {
+    if badge {
+      // Not a template image, so the dot can be colored. The drawing handler
+      // runs at draw time, so labelColor follows the menu bar's appearance.
+      let image = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { rect in
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+          .applying(.init(paletteColors: [NSColor.labelColor]))
+        if let sym = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: nil)?
+          .withSymbolConfiguration(config) {
+          let s = sym.size
+          sym.draw(in: NSRect(x: 1, y: rect.midY - s.height / 2, width: s.width, height: s.height))
+        }
+        NSColor.systemRed.setFill()
+        NSBezierPath(ovalIn: NSRect(x: rect.maxX - 7, y: rect.maxY - 7, width: 7, height: 7)).fill()
+        return true
+      }
+      image.isTemplate = false
+      return image
+    }
+    return templateStatusIcon(progress: progress, dimmed: dimmed)
+  }
+
+  /// Template icon. While anything is sending or receiving, a ring around
+  /// the arrows fills with the combined progress (empty while connecting).
+  private func templateStatusIcon(progress: Double?, dimmed: Bool) -> NSImage {
+    let size = NSSize(width: 20, height: 20)
     let image = NSImage(size: size, flipped: false) { rect in
-      let config = NSImage.SymbolConfiguration(pointSize: progress == nil ? 14 : 8.5, weight: .semibold)
+      let config = NSImage.SymbolConfiguration(pointSize: progress == nil ? 14 : 9, weight: progress == nil ? .semibold : .bold)
       if let p = progress {
-        let inset = rect.insetBy(dx: 1.5, dy: 1.5)
+        let lineWidth: CGFloat = 2.2
+        let inset = rect.insetBy(dx: lineWidth / 2 + 0.5, dy: lineWidth / 2 + 0.5)
         let track = NSBezierPath(ovalIn: inset)
-        track.lineWidth = 1.6
-        NSColor.black.withAlphaComponent(0.25).setStroke()
+        track.lineWidth = lineWidth
+        NSColor.black.withAlphaComponent(0.3).setStroke()
         track.stroke()
-        let arc = NSBezierPath()
-        let c = NSPoint(x: rect.midX, y: rect.midY)
-        arc.appendArc(withCenter: c, radius: inset.width / 2, startAngle: 90,
-                      endAngle: 90 - 360 * CGFloat(max(0.02, min(1, p))), clockwise: true)
-        arc.lineWidth = 1.6
-        arc.lineCapStyle = .round
-        NSColor.black.setStroke()
-        arc.stroke()
+        if p > 0 {
+          let arc = NSBezierPath()
+          arc.appendArc(withCenter: NSPoint(x: rect.midX, y: rect.midY), radius: inset.width / 2, startAngle: 90,
+                        endAngle: 90 - 360 * CGFloat(max(0.03, min(1, p))), clockwise: true)
+          arc.lineWidth = lineWidth
+          arc.lineCapStyle = .round
+          NSColor.black.setStroke()
+          arc.stroke()
+        }
       }
       if let sym = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: nil)?
         .withSymbolConfiguration(config) {
@@ -315,8 +354,21 @@ final class NativeServices: NSObject {
       return true
     }
     image.isTemplate = true
+    image.accessibilityDescription = progress.map { "Quick Drop, \(Int(($0 * 100).rounded())) percent" } ?? "Quick Drop"
     return image
   }
+
+  @objc func acceptFromMenu(_ sender: NSMenuItem) {
+    if let id = sender.representedObject as? String { QuickDropCore.shared.model.accept(id) }
+  }
+
+  @objc func declineFromMenu(_ sender: NSMenuItem) {
+    if let id = sender.representedObject as? String { QuickDropCore.shared.model.decline(id) }
+  }
+
+  /// The menu and icon as currently built (used by debug checks).
+  var statusMenu: NSMenu? { statusItem?.menu }
+  var statusButtonImage: NSImage? { statusItem?.button?.image }
 
   @objc private func discoverEveryone() { QuickDropCore.shared.model.setVisible(true) }
   @objc private func discoverNoOne() { QuickDropCore.shared.model.setVisible(false) }
@@ -338,33 +390,6 @@ final class NativeServices: NSObject {
     } else {
       NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
-  }
-
-  // MARK: - Notifications
-
-  private func setUpNotifications() {
-    let center = UNUserNotificationCenter.current()
-    center.delegate = self
-    let accept = UNNotificationAction(identifier: "accept", title: "Accept", options: [])
-    let decline = UNNotificationAction(identifier: "decline", title: "Decline", options: [.destructive])
-    let category = UNNotificationCategory(identifier: NativeServices.incomingCategory,
-                                          actions: [accept, decline],
-                                          intentIdentifiers: [], options: [])
-    center.setNotificationCategories([category])
-    center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-  }
-
-  private func showNotification(id: String, title: String, body: String, askAcceptance: Bool) {
-    let content = UNMutableNotificationContent()
-    content.title = title
-    content.body = body
-    content.sound = .default
-    if askAcceptance {
-      content.categoryIdentifier = NativeServices.incomingCategory
-      content.interruptionLevel = .timeSensitive
-    }
-    let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-    UNUserNotificationCenter.current().add(request)
   }
 
   // MARK: - Destination folder
@@ -439,29 +464,5 @@ extension NativeServices: NetServiceDelegate, NetServiceBrowserDelegate {
 
   func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
     channel?.invokeMethod("publishFailed", arguments: ["error": errorDict.description])
-  }
-}
-
-// MARK: - Notification delegate
-
-extension NativeServices: UNUserNotificationCenterDelegate {
-  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                              withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler([.banner, .sound, .list])
-  }
-
-  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-                              withCompletionHandler completionHandler: @escaping () -> Void) {
-    let id = response.notification.request.identifier
-    let action: String
-    switch response.actionIdentifier {
-    case "accept": action = "accept"
-    case "decline": action = "decline"
-    default:
-      action = "open"
-      showWindow()
-    }
-    channel?.invokeMethod("notificationAction", arguments: ["id": id, "action": action])
-    completionHandler()
   }
 }

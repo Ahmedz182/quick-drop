@@ -68,6 +68,7 @@ struct TransferItem: Identifiable, Equatable {
   let names: [String]
   let paths: [String]
   let texts: [SharedText]
+  let pin: String?
 
   var needsDecision: Bool { state == "waitingForYou" }
   var failed: Bool { state == "failed" }
@@ -108,7 +109,6 @@ final class AppModel: ObservableObject {
   @Published var notice: String?
 
   private let channel: FlutterMethodChannel
-  private var askedAbout: Set<String> = []
 
   init(channel: FlutterMethodChannel) {
     self.channel = channel
@@ -142,8 +142,10 @@ final class AppModel: ObservableObject {
         paths: t["paths"] as? [String] ?? [],
         texts: (t["texts"] as? [[String: Any]] ?? []).map {
           SharedText(text: $0["text"] as? String ?? "", isUrl: $0["isUrl"] as? Bool ?? false)
-        })
+        },
+        pin: t["pin"] as? String)
     }
+    let previous = Dictionary(transfers.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
     if newTransfers != transfers { transfers = newTransfers }
     if let d = s["send"] as? [String: Any] {
       let info = SendInfo(count: d["count"] as? Int ?? 0, title: d["title"] as? String ?? "",
@@ -153,19 +155,26 @@ final class AppModel: ObservableObject {
     } else if send != nil {
       send = nil
     }
-    updateDecision()
+    updateDecision(previous: previous)
   }
 
-  /// Shows an alert for the oldest request waiting for an answer, while the
-  /// window is on screen. (When it isn't, a notification asks instead.)
-  private func updateDecision() {
-    if let current = decision, transfers.first(where: { $0.id == current.id })?.needsDecision != true {
-      decision = nil
+  /// The oldest request waiting for an answer is shown in a floating panel
+  /// (and in the menu bar menu), whether or not the window is open. When an
+  /// incoming transfer finishes, the panel briefly says where it was saved.
+  private func updateDecision(previous: [String: String]) {
+    let next = transfers.last(where: \.needsDecision)
+    if next != decision { decision = next }
+    if let next {
+      RequestPanelController.shared.showRequest(next)
+      return
     }
-    guard decision == nil, NativeServices.shared.window?.isVisible == true else { return }
-    if let next = transfers.last(where: { $0.needsDecision && !askedAbout.contains($0.id) }) {
-      askedAbout.insert(next.id)
-      decision = next
+    let justSaved = transfers.first {
+      $0.incoming && $0.state == "completed" && !$0.paths.isEmpty && previous[$0.id] != nil && previous[$0.id] != "completed"
+    }
+    if let justSaved {
+      RequestPanelController.shared.showSaved(justSaved, folder: folderName)
+    } else {
+      RequestPanelController.shared.hideRequest()
     }
   }
 
@@ -319,21 +328,11 @@ struct MainView: View {
     .sheet(isPresented: Binding(get: { model.send != nil }, set: { if !$0 { model.cancelSend() } })) {
       SendSheet(model: model)
     }
-    .alert(item: $model.decision) { t in
-      Alert(
-        title: Text("\(t.peer) wants to send you \(itemsLabel(t))"),
-        message: Text(([t.names.prefix(3).joined(separator: "\n")] + (t.size.isEmpty ? [] : [t.size])).joined(separator: "\n")),
-        primaryButton: .default(Text("Accept")) { model.accept(t.id) },
-        secondaryButton: .cancel(Text("Decline")) { model.decline(t.id) })
-    }
     .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
       Button("OK") { model.notice = nil }
     }
   }
 
-  private func itemsLabel(_ t: TransferItem) -> String {
-    t.count == 1 ? (t.texts.isEmpty && t.mime != "text/plain" ? "a file" : "an item") : "\(t.count) items"
-  }
 
   @ViewBuilder private var devicesArea: some View {
     if model.devices.isEmpty {
@@ -653,6 +652,210 @@ struct SendSheet: View {
   }
 }
 
+// MARK: - Request panel
+
+func itemsLabel(_ t: TransferItem) -> String {
+  t.count == 1 ? (t.texts.isEmpty && t.mime != "text/plain" ? "a file" : "an item") : "\(t.count) items"
+}
+
+/// Floating request, AirDrop style: sender, files, Accept / Decline.
+struct RequestPanelView: View {
+  let transfer: TransferItem
+  let accept: () -> Void
+  let decline: () -> Void
+
+  var body: some View {
+    let t = transfer
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 10) {
+        Image(systemName: "smartphone")
+          .font(.system(size: 17))
+          .foregroundStyle(.secondary)
+          .frame(width: 36, height: 36)
+          .background(Circle().fill(.quaternary))
+        VStack(alignment: .leading, spacing: 1) {
+          Text(t.peer).font(.headline).lineLimit(1)
+          Text("wants to send you \(itemsLabel(t))\(t.size.isEmpty ? "" : " · \(t.size)")")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
+      }
+      if !t.names.isEmpty {
+        VStack(alignment: .leading, spacing: 2) {
+          ForEach(Array(t.names.prefix(3).enumerated()), id: \.offset) { _, name in
+            Text(name).font(.callout).lineLimit(1).truncationMode(.middle)
+          }
+          if t.count > 3 {
+            Text("and \(t.count - 3) more").font(.caption).foregroundStyle(.secondary)
+          }
+        }
+      }
+      HStack {
+        if let pin = t.pin, !pin.isEmpty {
+          Text("PIN \(pin)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .help("The same PIN shows on the phone")
+        }
+        Spacer()
+        Button("Decline", action: decline)
+        Button("Accept", action: accept)
+          .buttonStyle(.borderedProminent)
+          .keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(16)
+    .frame(width: 330)
+    .modifier(GlassBackground())
+  }
+}
+
+struct GlassBackground: ViewModifier {
+  func body(content: Content) -> some View {
+    if #available(macOS 26.0, *) {
+      content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    } else {
+      content
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.15)))
+    }
+  }
+}
+
+/// Brief confirmation after an incoming transfer is saved.
+struct SavedPanelView: View {
+  let transfer: TransferItem
+  let folder: String
+  let reveal: () -> Void
+  let close: () -> Void
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "checkmark.circle.fill")
+        .font(.system(size: 24))
+        .foregroundStyle(.green)
+      VStack(alignment: .leading, spacing: 1) {
+        Text("Saved to \(folder)").font(.headline)
+        Text(transfer.title)
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
+      }
+      Spacer(minLength: 4)
+      Button("Show in Finder", action: reveal)
+      Button(action: close) { Image(systemName: "xmark") }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .help("Close")
+        .accessibilityLabel("Close")
+    }
+    .padding(14)
+    .frame(width: 380)
+    .modifier(GlassBackground())
+  }
+}
+
+/// Non-activating panel near the top-right of the screen, above other
+/// windows and on every Space, so a request can't be missed.
+final class RequestPanelController {
+  static let shared = RequestPanelController()
+  private var panel: NSPanel?
+  private(set) var shownId: String?
+  private(set) var showingSaved = false
+  private var savedTimer: Timer?
+
+  func showRequest(_ t: TransferItem) {
+    let model = QuickDropCore.shared.model
+    present(RequestPanelView(
+      transfer: t,
+      accept: { [weak self] in model.accept(t.id); self?.hide() },
+      decline: { [weak self] in model.decline(t.id); self?.hide() }), id: t.id)
+    showingSaved = false
+    savedTimer?.invalidate()
+  }
+
+  func showSaved(_ t: TransferItem, folder: String) {
+    let model = QuickDropCore.shared.model
+    present(SavedPanelView(
+      transfer: t, folder: folder,
+      reveal: { [weak self] in model.reveal(t); self?.hide() },
+      close: { [weak self] in self?.hide() }), id: "saved-" + t.id)
+    showingSaved = true
+    savedTimer?.invalidate()
+    savedTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
+      if self?.showingSaved == true { self?.hide() }
+    }
+  }
+
+  /// Hides a request that was answered elsewhere or canceled by the phone
+  /// (a "Saved" card stays until its timer ends).
+  func hideRequest() {
+    if !showingSaved { hide() }
+  }
+
+  private func present<V: View>(_ view: V, id: String) {
+    let panel = self.panel ?? makePanel()
+    let host = NSHostingView(rootView: view)
+    let size = host.fittingSize
+    host.frame = NSRect(origin: .zero, size: size)
+    panel.contentView = host
+    panel.setContentSize(size)
+    if shownId != id || !panel.isVisible {
+      position(panel)
+      panel.alphaValue = 0
+      panel.orderFrontRegardless()
+      NSAnimationContext.runAnimationGroup { $0.duration = 0.2; panel.animator().alphaValue = 1 }
+    }
+    shownId = id
+  }
+
+  func hide() {
+    shownId = nil
+    showingSaved = false
+    savedTimer?.invalidate()
+    guard let panel, panel.isVisible else { return }
+    NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; panel.animator().alphaValue = 0 }) {
+      if self.shownId == nil { panel.orderOut(nil) }
+    }
+  }
+
+  /// Debug checks: press the request panel's buttons.
+  func press(accept: Bool) {
+    guard let id = shownId, !showingSaved else { return }
+    let model = QuickDropCore.shared.model
+    if accept { model.accept(id) } else { model.decline(id) }
+    hide()
+  }
+
+  var isShowing: Bool { panel?.isVisible == true && shownId != nil }
+
+  private func makePanel() -> NSPanel {
+    let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 160),
+                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    p.isFloatingPanel = true
+    p.level = .floating
+    p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    p.hidesOnDeactivate = false
+    p.becomesKeyOnlyIfNeeded = true
+    p.isOpaque = false
+    p.backgroundColor = .clear
+    p.hasShadow = true
+    p.isMovableByWindowBackground = true
+    p.isReleasedWhenClosed = false
+    p.title = "Quick Drop"
+    panel = p
+    return p
+  }
+
+  private func position(_ panel: NSPanel) {
+    guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+    let f = screen.visibleFrame
+    let size = panel.frame.size
+    panel.setFrameOrigin(NSPoint(x: f.maxX - size.width - 16, y: f.maxY - size.height - 12))
+  }
+}
+
 // MARK: - Settings
 
 struct SettingsView: View {
@@ -791,6 +994,60 @@ enum DebugSnapshots {
     DistributedNotificationCenter.default().addObserver(forName: Notification.Name("QuickDropSnapshot"),
                                                         object: nil, queue: .main) { note in
       let tag = (note.object as? String) ?? "snap"
+      if tag == "close" { NativeServices.shared.window?.performClose(nil); return }
+      if tag == "panelAccept" { RequestPanelController.shared.press(accept: true); return }
+      if tag == "panelDecline" { RequestPanelController.shared.press(accept: false); return }
+      if tag == "menuAccept" || tag == "menuDecline" {
+        // Invoke the menu bar menu's own Accept / Decline item.
+        let title = tag == "menuAccept" ? "Accept" : "Decline"
+        if let menu = NativeServices.shared.statusMenu,
+           let index = menu.items.firstIndex(where: { $0.title == title }) {
+          menu.performActionForItem(at: index)
+        }
+        return
+      }
+      if tag == "statusIcon" {
+        // The menu bar icon as drawn in light and dark menu bars, at 4x.
+        if let image = NativeServices.shared.statusButtonImage {
+          for (name, color, bg) in [("light", NSColor.black, NSColor(white: 0.93, alpha: 1)),
+                                    ("dark", NSColor.white, NSColor(white: 0.16, alpha: 1))] {
+            let scale: CGFloat = 4
+            let size = NSSize(width: image.size.width * scale + 16, height: image.size.height * scale + 16)
+            let out = NSImage(size: size, flipped: false) { rect in
+              bg.setFill(); rect.fill()
+              let target = NSRect(x: 8, y: 8, width: image.size.width * scale, height: image.size.height * scale)
+              if image.isTemplate {
+                let tinted = NSImage(size: target.size, flipped: false) { r in
+                  image.draw(in: r)
+                  color.set()
+                  r.fill(using: .sourceAtop)
+                  return true
+                }
+                tinted.draw(in: target)
+              } else {
+                NSAppearance(named: name == "dark" ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                  image.draw(in: target)
+                }
+              }
+              return true
+            }
+            if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+              let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("icon-\(note.userInfo?["n"] as? String ?? "0")-\(name).png")
+              try? png.write(to: url)
+            }
+          }
+        }
+        return
+      }
+      if tag == "report" {
+        // Delivered notifications, panel and menu state, for checking.
+        var lines = ["PANEL showing=\(RequestPanelController.shared.isShowing) saved=\(RequestPanelController.shared.showingSaved)"]
+        lines += (NativeServices.shared.statusMenu?.items ?? []).map { "MENU \($0.title)" }
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("report.txt")
+        try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        return
+      }
       if tag == "acceptAll" {
         let model = QuickDropCore.shared.model
         model.decision = nil

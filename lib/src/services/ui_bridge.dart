@@ -106,6 +106,7 @@ class UiBridge {
       'subtitle': subtitle,
       'peer': t.peerName,
       'peerType': _deviceType(t.peerType),
+      'pin': t.pin,
       'progress': t.state == TransferState.transferring ? t.progress : null,
       'mime': t.files.length == 1 ? t.files.first.mimeType : (t.files.isEmpty ? 'text/plain' : 'multiple'),
       'count': t.itemCount,
